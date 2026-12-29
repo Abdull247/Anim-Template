@@ -285,7 +285,7 @@ mix[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)[:, None]
 
 raw_wav = BASE / "audio" / "master_raw.wav"
 final_wav = BASE / "audio" / "master_audio.wav"
-with wave.open(raw_wav, "wb") as w:
+with wave.open(str(raw_wav), "wb") as w:
     w.setnchannels(2)
     w.setsampwidth(2)
     w.setframerate(SR)
