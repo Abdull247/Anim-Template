@@ -3,7 +3,9 @@ name: ink-stickman-shorts
 description: >
   Produce a 9:16 vertical YouTube Short (1080x1920, 30 fps) in the channel's
   signature "Ink Stickman" style: procedural ink-and-gouache character animation
-  on hand-drawn background plates, Piper neural voiceover, procedural score,
+  on hand-drawn background plates, deep documentary-style neural voiceover
+  (Edge-TTS en-US-AndrewNeural by default; Piper en_US-ryan-medium fallback),
+  procedural score,
   captions, and headless-Chromium render. Use when the user asks to create a new
   animation video / short in the channel style, recreate the "What If the Sun
   Disappeared?" look, or continue the Ink Stickman channel.
@@ -15,8 +17,9 @@ Recreate the channel's exact look, feel, sound and pipeline for a NEW topic.
 The canonical template repo lives at **`/data/workspace/Anim-Template`** (instabox
 sandbox) — always copy/branch from it; never restyle from scratch. If that path
 does not exist (or you are not running on the instabox sandbox), clone the public
-repo first and work in that copy: `git clone https://github.com/Abdull247/Anim-Template.git`. Voice may be swapped on user
-request; nothing else in the look may drift.
+repo first and work in that copy: `git clone https://github.com/Abdull247/Anim-Template.git`. **Voice default: Edge-TTS `en-US-AndrewNeural`** (deep, documentary-style male US).
+Fall back to Piper `en_US-ryan-medium` only when Edge-TTS is unreachable after
+retries or the user explicitly asks for the original voice. Nothing else in the look may drift.
 
 ## 0. Non-negotiable style contract
 
@@ -67,7 +70,15 @@ Drawn procedurally on Canvas (function `drawPip` in `src/animation_engine.html`)
 Work in a fresh copy of `/data/workspace/Anim-Template` (e.g. `/data/workspace/<video-slug>`).
 
 **Step 1 — Script & VO first** (audio durations drive everything).
-Edit `LINES` in `scripts/01_generate_vo.py`: tuples `(id, scene, pause_after_s, text, length_scale)`. One complete sentence per line; hook lands in the first 2-3 s; `length_scale > 1.0` slows delivery for weight; `pause_after_s` buys reaction beats. Voice default: Piper `en_US-ryan-medium` (`assets/voices/ryan.onnx`, 61 MB, download from the rhasspy/piper-voices HF repo — gitignored). If the user specifies a different voice: swap the Piper model file and keep everything else identical; re-check ducking cues. Run `python3 scripts/01_generate_vo.py` → `audio/vo_lines/*.wav` + `audio/vo_manifest.json` (`total_duration`, 6 scene boundaries at midpoints of inter-scene gaps, per-line 2-4-word caption chunks). Do NOT use edge-tts in the cloud (connection drops).
+Edit `LINES` in `scripts/01_generate_vo_edge.py`: tuples `(id, scene, pause_after_s, text, ...)`. One complete sentence per line; hook lands in the first 2-3 s; `pause_after_s` buys reaction beats (the script adds a 6 s inter-line pause on top).
+
+**Voice default: Edge-TTS `en-US-AndrewNeural`** (deep, documentary-style male US), rate `-4%`. Run `python3 scripts/01_generate_vo_edge.py` → `audio/vo_lines/*.wav` + `audio/vo_manifest.json` (`total_duration`, 6 scene boundaries at midpoints of inter-scene gaps, per-line 2-4-word caption chunks). Hard-won details:
+
+- Build the request as `Communicate(..., boundary="WordBoundary")` — edge-tts 7.x defaults to `SentenceBoundary`, which collapses captions to one chunk per sentence and wrecks caption timing.
+- The cloud endpoint drops connections mid-batch: the script retries 6x with escalating 12-27 s waits and skips lines whose WAV already exists, so it is safe to re-run/resume.
+- **Fallback (only when necessary)**: Edge-TTS unreachable after all retries, or the user explicitly asks for the original voice → Piper `en_US-ryan-medium` via `scripts/01_generate_vo.py` (`assets/voices/ryan.onnx`, 61 MB, from the rhasspy/piper-voices HF repo — gitignored). Both scripts emit the identical manifest format, so downstream steps are unchanged.
+- User specifies any other voice: swap only the voice name (Edge-TTS) or model file (Piper) and keep everything else identical.
+- **Any voice change re-times the whole video**: re-derive every event cue timestamp (SFX hits, engine beats) from the new `vo_manifest.json` and keep them byte-identical across the soundtrack script, engine, and render script (Step 2).
 
 **Step 2 — Soundtrack.** `scripts/02_build_soundtrack.py` synthesizes a 48 kHz stereo procedural score (numpy/scipy): music arc (curiosity motif → silence drop + sub impact → suspense ticks → cold minor bells → sparse fifths → rising tension → quiet resolution), synced SFX, and auto-ducking of music/SFX by ~9 dB (gain 0.34) under speech. Update the hard event timestamps (`SUN_VANISH_T`, `LIGHTS_OFF_T`, `GRAVITY_SNAP_T` equivalents) to land **inside the exact spoken words**, and keep them identical across the soundtrack script, engine, and render script. Final FFmpeg pass: `highpass=f=45`, +2 dB @ 3.2 kHz vocal presence, `loudnorm=I=-14:TP=-1.5:LRA=11` → `audio/master_audio.wav`.
 
@@ -88,8 +99,10 @@ Edit `LINES` in `scripts/01_generate_vo.py`: tuples `(id, scene, pause_after_s, 
 3. Orbital escape tangent sign `(tx, ty)` — planet must fly into open sky, not behind the captions.
 4. Thermometer/badge overlays need generous horizontal margins (e.g. `-68°C` must not crowd borders).
 5. Keep the three event timestamps byte-identical across all three scripts/files.
-6. Dependencies: `ffmpeg`, Python `numpy scipy pillow playwright piper-tts`, Chromium (Playwright's if no `/usr/bin/google-chrome`; then drop `executable_path` from the render script).
+6. Dependencies: `ffmpeg`, Python `numpy scipy pillow playwright piper-tts edge-tts`, Chromium (Playwright's if no `/usr/bin/google-chrome`; then drop `executable_path` from the render script).
 7. Never commit the voice model, secrets, or render caches (`scratch/`).
+8. Edge-TTS needs `boundary="WordBoundary"` and the retry loop — the 7.x `SentenceBoundary` default breaks caption chunking, and bare calls die on cloud drops.
+9. Switching the VO voice shifts every line time: re-derive all event cues from the new manifest before rebuilding the soundtrack, or SFX land on the wrong words.
 
 ## 5. Reference material in the repo
 
